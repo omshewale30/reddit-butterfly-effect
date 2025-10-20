@@ -15,7 +15,7 @@ import { redis } from "@devvit/web/server";
  */
 export class StateManager {
   private static instance: StateManager;
-  
+
   public static getInstance(): StateManager {
     if (!StateManager.instance) {
       StateManager.instance = new StateManager();
@@ -29,9 +29,12 @@ export class StateManager {
    */
   async getUserState(username: string, subreddit: string): Promise<UserRealityState> {
     try {
+      // Add user to active users list
+      await redisManager.addActiveUser(subreddit, username);
+
       // Try to get from Redis cache first
       let userState = await redisManager.getUserState(subreddit, username);
-      
+
       if (!userState) {
         // Create default state if doesn't exist
         userState = this.createDefaultUserState(username, subreddit);
@@ -42,7 +45,7 @@ export class StateManager {
         userState = await this.applyStateDecay(userState);
         userState = await this.updateChoicesRemaining(userState, subreddit);
       }
-      
+
       return userState;
     } catch (error) {
       console.error(`Failed to get user state for ${username}:`, error);
@@ -56,25 +59,25 @@ export class StateManager {
    * Validates all state values and updates visual properties
    */
   async updateUserState(
-    username: string, 
-    subreddit: string, 
+    username: string,
+    subreddit: string,
     newState: UserRealityState
   ): Promise<UserRealityState> {
     try {
       // Validate and clamp all state values to bounds
       const validatedState = this.validateAndClampState(newState);
-      
+
       // Update visual properties based on state values
       validatedState.colorFilter = this.calculateColorFilter(validatedState.temperature);
       validatedState.particleDensity = this.calculateParticleDensity(validatedState.energy);
       validatedState.backgroundShift = this.calculateBackgroundShift(validatedState.inspiration);
-      
+
       // Save to Redis with expiration
       await redisManager.setUserState(subreddit, username, validatedState);
-      
+
       // Log state change for debugging
       console.log(`Updated state for ${username}: temp=${validatedState.temperature.toFixed(3)}, energy=${validatedState.energy.toFixed(3)}, inspiration=${validatedState.inspiration.toFixed(3)}`);
-      
+
       return validatedState;
     } catch (error) {
       console.error(`Failed to update user state for ${username}:`, error);
@@ -98,32 +101,32 @@ export class StateManager {
   ): Promise<UserRealityState> {
     const currentState = await this.getUserState(username, subreddit);
     const opts = { momentum: true, decay: true, trackHistory: true, ...options };
-    
+
     // Calculate new state values
     let newState = { ...currentState };
-    
+
     // Apply momentum if enabled (larger changes have slightly more impact)
     let momentumFactor = 1.0;
     if (opts.momentum) {
       const totalChange = Math.abs(changes.temperature) + Math.abs(changes.energy) + Math.abs(changes.inspiration);
       momentumFactor = 1.0 + (totalChange * 0.1);
     }
-    
+
     // Apply changes with momentum
     newState.temperature += changes.temperature * momentumFactor;
     newState.energy += changes.energy * momentumFactor;
     newState.inspiration += changes.inspiration * momentumFactor;
-    
+
     // Apply natural decay if enabled
     if (opts.decay) {
       newState = this.applyNaturalDecay(newState);
     }
-    
+
     // Track state change history if enabled
     if (opts.trackHistory) {
       await this.addStateChangeToHistory(username, subreddit, changes, currentState, newState);
     }
-    
+
     // Update and return the new state
     return await this.updateUserState(username, subreddit, newState);
   }
@@ -134,9 +137,17 @@ export class StateManager {
   async getStateChangeHistory(username: string, subreddit: string, limit: number = 10): Promise<StateChangeHistoryEntry[]> {
     try {
       const historyKey = `user:${subreddit}:${username}:history`;
-      const historyData = await (redis as any).lrange(historyKey, 0, limit - 1);
-      
-      return historyData.map((entry: string) => JSON.parse(entry));
+      const historyData = await redis.hGetAll(historyKey);
+
+      if (!historyData) return [];
+
+      // Convert hash to array and sort by timestamp (key) descending
+      const entries = Object.entries(historyData)
+        .sort(([a], [b]) => parseInt(b) - parseInt(a)) // Sort by timestamp descending (most recent first)
+        .slice(0, limit)
+        .map(([, value]) => JSON.parse(value));
+
+      return entries;
     } catch (error) {
       console.error(`Failed to get state change history for ${username}:`, error);
       return [];
@@ -167,35 +178,35 @@ export class StateManager {
    */
   private validateAndClampState(state: UserRealityState): UserRealityState {
     const clampedState = { ...state };
-    
+
     // Clamp core state values to bounds (-1.0 to +1.0)
     clampedState.temperature = this.clampValue(
-      clampedState.temperature, 
-      GAME_CONSTANTS.STATE_BOUNDS.min, 
+      clampedState.temperature,
+      GAME_CONSTANTS.STATE_BOUNDS.min,
       GAME_CONSTANTS.STATE_BOUNDS.max
     );
-    
+
     clampedState.energy = this.clampValue(
-      clampedState.energy, 
-      GAME_CONSTANTS.STATE_BOUNDS.min, 
+      clampedState.energy,
+      GAME_CONSTANTS.STATE_BOUNDS.min,
       GAME_CONSTANTS.STATE_BOUNDS.max
     );
-    
+
     clampedState.inspiration = this.clampValue(
-      clampedState.inspiration, 
-      GAME_CONSTANTS.STATE_BOUNDS.min, 
+      clampedState.inspiration,
+      GAME_CONSTANTS.STATE_BOUNDS.min,
       GAME_CONSTANTS.STATE_BOUNDS.max
     );
-    
+
     // Validate metadata values
     clampedState.choicesRemaining = Math.max(0, Math.min(GAME_CONSTANTS.DAILY_CHOICES, clampedState.choicesRemaining));
     clampedState.lastChoiceTime = Math.max(0, clampedState.lastChoiceTime);
     clampedState.totalButterfliesCreated = Math.max(0, clampedState.totalButterfliesCreated);
-    
+
     // Validate visual properties
     clampedState.particleDensity = this.clampValue(clampedState.particleDensity, 0.1, 2.0);
     clampedState.backgroundShift = this.clampValue(clampedState.backgroundShift, -0.5, 0.5);
-    
+
     return clampedState;
   }
 
@@ -205,18 +216,18 @@ export class StateManager {
   private applyNaturalDecay(state: UserRealityState): UserRealityState {
     const decayedState = { ...state };
     const decayFactor = 0.02; // 2% decay per state change
-    
+
     // Apply decay toward neutral (0.0)
     decayedState.temperature *= (1 - decayFactor);
     decayedState.energy *= (1 - decayFactor);
     decayedState.inspiration *= (1 - decayFactor);
-    
+
     // If values are very close to zero, set them to zero
     const threshold = 0.01;
     if (Math.abs(decayedState.temperature) < threshold) decayedState.temperature = 0.0;
     if (Math.abs(decayedState.energy) < threshold) decayedState.energy = 0.0;
     if (Math.abs(decayedState.inspiration) < threshold) decayedState.inspiration = 0.0;
-    
+
     return decayedState;
   }
 
@@ -226,20 +237,20 @@ export class StateManager {
   private async applyStateDecay(state: UserRealityState): Promise<UserRealityState> {
     const now = Date.now();
     const timeSinceLastChoice = now - state.lastChoiceTime;
-    
+
     // Apply decay based on time since last choice (1 hour = 1% additional decay)
     const timeDecayFactor = Math.min(0.1, (timeSinceLastChoice / (60 * 60 * 1000)) * 0.01);
-    
+
     if (timeDecayFactor > 0) {
       const decayedState = { ...state };
-      
+
       decayedState.temperature *= (1 - timeDecayFactor);
       decayedState.energy *= (1 - timeDecayFactor);
       decayedState.inspiration *= (1 - timeDecayFactor);
-      
+
       return decayedState;
     }
-    
+
     return state;
   }
 
@@ -283,16 +294,24 @@ export class StateManager {
       },
       source: 'choice' // Could be 'choice', 'ripple', 'decay', etc.
     };
-    
+
     const historyKey = `user:${subreddit}:${username}:history`;
-    
+
     try {
-      // Add to history list (most recent first)
-      await (redis as any).lpush(historyKey, JSON.stringify(historyEntry));
-      
-      // Keep only last 10 entries
-      await (redis as any).ltrim(historyKey, 0, 9);
-      
+      // Use hash to store history with timestamp as key (since lists aren't fully supported)
+      const timestamp = Date.now().toString();
+      await redis.hSet(historyKey, { [timestamp]: JSON.stringify(historyEntry) });
+
+      // Clean up old entries (keep only last 10)
+      const allHistory = await redis.hGetAll(historyKey);
+      if (allHistory && Object.keys(allHistory).length > 10) {
+        const sortedKeys = Object.keys(allHistory).sort((a, b) => parseInt(b) - parseInt(a));
+        const keysToDelete = sortedKeys.slice(10);
+        for (const key of keysToDelete) {
+          await redis.hDel(historyKey, [key]);
+        }
+      }
+
       // Set expiration (7 days)
       await redis.expire(historyKey, 604800);
     } catch (error) {
@@ -337,13 +356,13 @@ export class StateManager {
   async getUserStateStatistics(username: string, subreddit: string): Promise<UserStateStatistics> {
     const currentState = await this.getUserState(username, subreddit);
     const history = await this.getStateChangeHistory(username, subreddit, 10);
-    
+
     // Calculate statistics
     const totalMagnitude = Math.abs(currentState.temperature) + Math.abs(currentState.energy) + Math.abs(currentState.inspiration);
     const dominantState = this.getDominantState(currentState);
     const recentActivity = history.length;
     const averageChangeRate = this.calculateAverageChangeRate(history);
-    
+
     return {
       currentState,
       totalMagnitude,
@@ -361,11 +380,11 @@ export class StateManager {
     const absTemp = Math.abs(state.temperature);
     const absEnergy = Math.abs(state.energy);
     const absInspiration = Math.abs(state.inspiration);
-    
+
     const maxValue = Math.max(absTemp, absEnergy, absInspiration);
-    
+
     if (maxValue < 0.2) return 'balanced';
-    
+
     if (absTemp === maxValue) return 'temperature';
     if (absEnergy === maxValue) return 'energy';
     return 'inspiration';
@@ -376,15 +395,15 @@ export class StateManager {
    */
   private calculateAverageChangeRate(history: StateChangeHistoryEntry[]): number {
     if (history.length < 2) return 0;
-    
+
     let totalChange = 0;
     for (const entry of history) {
-      const changeAmount = Math.abs(entry.changes.temperature) + 
-                          Math.abs(entry.changes.energy) + 
-                          Math.abs(entry.changes.inspiration);
+      const changeAmount = Math.abs(entry.changes.temperature) +
+        Math.abs(entry.changes.energy) +
+        Math.abs(entry.changes.inspiration);
       totalChange += changeAmount;
     }
-    
+
     return totalChange / history.length;
   }
 
@@ -404,7 +423,7 @@ export class StateManager {
     options?: { momentum?: boolean; decay?: boolean; trackHistory?: boolean }
   ): Promise<UserRealityState[]> {
     const results: UserRealityState[] = [];
-    
+
     for (const update of updates) {
       try {
         const newState = await this.applyStateChanges(
@@ -419,7 +438,7 @@ export class StateManager {
         // Continue with other updates even if one fails
       }
     }
-    
+
     return results;
   }
 
@@ -429,7 +448,7 @@ export class StateManager {
   async getCommunityStateSummary(subreddit: string): Promise<CommunityStateSummary> {
     try {
       const activeUsers = await redisManager.getActiveUsers(subreddit);
-      
+
       if (activeUsers.length === 0) {
         return {
           totalUsers: 0,
@@ -443,14 +462,14 @@ export class StateManager {
 
       let totalTemp = 0, totalEnergy = 0, totalInspiration = 0;
       const extremeUsers: string[] = [];
-      
+
       for (const username of activeUsers) {
         const userState = await redisManager.getUserState(subreddit, username);
         if (userState) {
           totalTemp += userState.temperature;
           totalEnergy += userState.energy;
           totalInspiration += userState.inspiration;
-          
+
           // Check for extreme states (> 0.7 in any dimension)
           const maxState = Math.max(
             Math.abs(userState.temperature),
@@ -470,7 +489,7 @@ export class StateManager {
       // Determine dominant trend
       const maxAvg = Math.max(Math.abs(avgTemp), Math.abs(avgEnergy), Math.abs(avgInspiration));
       let dominantTrend: 'temperature' | 'energy' | 'inspiration' | 'balanced' = 'balanced';
-      
+
       if (maxAvg > 0.2) {
         if (Math.abs(avgTemp) === maxAvg) dominantTrend = 'temperature';
         else if (Math.abs(avgEnergy) === maxAvg) dominantTrend = 'energy';

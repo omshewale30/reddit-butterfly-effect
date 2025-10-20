@@ -6,7 +6,7 @@ import { UserRealityState, ButterflyEffect, CommunityStats } from "../../shared/
  */
 export class RedisManager {
   private static instance: RedisManager;
-  
+
   public static getInstance(): RedisManager {
     if (!RedisManager.instance) {
       RedisManager.instance = new RedisManager();
@@ -45,7 +45,7 @@ export class RedisManager {
   async setUserState(subreddit: string, username: string, state: UserRealityState): Promise<void> {
     return this.withRetry(async () => {
       const key = `user:${subreddit}:${username}:state`;
-      await redis.setex(key, 604800, JSON.stringify(state)); // 7 days expiry
+      await redis.set(key, JSON.stringify(state), { expiration: new Date(Date.now() + 604800 * 1000) }); // 7 days expiry
     });
   }
 
@@ -63,15 +63,14 @@ export class RedisManager {
     return this.withRetry(async () => {
       const today = new Date().toISOString().split('T')[0];
       const key = `user:${subreddit}:${username}:choices:${today}`;
-      
+
       // Set expiry to end of day
       const tomorrow = new Date();
       tomorrow.setDate(tomorrow.getDate() + 1);
       tomorrow.setHours(0, 0, 0, 0);
-      const ttl = Math.floor((tomorrow.getTime() - Date.now()) / 1000);
-      
-      const count = await redis.incr(key);
-      await redis.expire(key, ttl);
+
+      const count = await redis.incrBy(key, 1);
+      await redis.expire(key, Math.floor((tomorrow.getTime() - Date.now()) / 1000));
       return count;
     });
   }
@@ -80,12 +79,12 @@ export class RedisManager {
   async createButterflyEffect(butterfly: ButterflyEffect): Promise<void> {
     return this.withRetry(async () => {
       const key = `butterfly:${butterfly.id}`;
-      await redis.setex(key, 86400, JSON.stringify(butterfly)); // 24 hours expiry
-      
-      // Add to recent butterflies list
+      await redis.set(key, JSON.stringify(butterfly), { expiration: new Date(Date.now() + 86400 * 1000) }); // 24 hours expiry
+
+      // Store recent butterflies in a hash instead of list (since lists aren't fully supported)
       const recentKey = `butterflies:recent:${butterfly.subreddit}`;
-      await redis.lpush(recentKey, JSON.stringify(butterfly));
-      await redis.ltrim(recentKey, 0, 49); // Keep last 50
+      const timestamp = Date.now().toString();
+      await redis.hSet(recentKey, { [timestamp]: JSON.stringify(butterfly) });
       await redis.expire(recentKey, 86400); // 24 hours expiry
     });
   }
@@ -101,8 +100,17 @@ export class RedisManager {
   async getRecentButterflies(subreddit: string, limit = 10): Promise<ButterflyEffect[]> {
     return this.withRetry(async () => {
       const key = `butterflies:recent:${subreddit}`;
-      const data = await redis.lrange(key, 0, limit - 1);
-      return data.map(item => JSON.parse(item));
+      const data = await redis.hGetAll(key);
+
+      if (!data) return [];
+
+      // Convert hash to array and sort by timestamp (key)
+      const butterflies = Object.entries(data)
+        .sort(([a], [b]) => parseInt(b) - parseInt(a)) // Sort by timestamp descending
+        .slice(0, limit)
+        .map(([, value]) => JSON.parse(value));
+
+      return butterflies;
     });
   }
 
@@ -118,19 +126,25 @@ export class RedisManager {
   async setCommunityStats(subreddit: string, stats: CommunityStats): Promise<void> {
     return this.withRetry(async () => {
       const key = `community:${subreddit}:stats`;
-      await redis.setex(key, 300, JSON.stringify(stats)); // 5 minutes expiry
+      await redis.set(key, JSON.stringify(stats), { expiration: new Date(Date.now() + 300 * 1000) }); // 5 minutes expiry
     });
   }
 
-  // Active users tracking
+  // Active users tracking - use a hash to store active users since keys() isn't available
   async getActiveUsers(subreddit: string): Promise<string[]> {
     return this.withRetry(async () => {
-      const pattern = `user:${subreddit}:*:state`;
-      const keys = await redis.keys(pattern);
-      return keys.map(key => {
-        const parts = key.split(':');
-        return parts[2]; // Extract username
-      });
+      const key = `active_users:${subreddit}`;
+      const users = await redis.hGetAll(key);
+      return users ? Object.keys(users) : [];
+    });
+  }
+
+  // Add user to active users list
+  async addActiveUser(subreddit: string, username: string): Promise<void> {
+    return this.withRetry(async () => {
+      const key = `active_users:${subreddit}`;
+      await redis.hSet(key, { [username]: Date.now().toString() });
+      await redis.expire(key, 604800); // 7 days expiry
     });
   }
 
@@ -138,14 +152,15 @@ export class RedisManager {
   async getCachedNarrative(butterflyId: string): Promise<string | null> {
     return this.withRetry(async () => {
       const key = `narrative:${butterflyId}`;
-      return await redis.get(key);
+      const result = await redis.get(key);
+      return result || null;
     });
   }
 
   async setCachedNarrative(butterflyId: string, narrative: string): Promise<void> {
     return this.withRetry(async () => {
       const key = `narrative:${butterflyId}`;
-      await redis.setex(key, 3600, narrative); // 1 hour expiry
+      await redis.set(key, narrative, { expiration: new Date(Date.now() + 3600 * 1000) }); // 1 hour expiry
     });
   }
 
@@ -153,7 +168,8 @@ export class RedisManager {
     return this.withRetry(async () => {
       const today = new Date().toISOString().split('T')[0];
       const key = `narrative:daily:${subreddit}:${today}`;
-      return await redis.get(key);
+      const result = await redis.get(key);
+      return result || null;
     });
   }
 
@@ -161,14 +177,13 @@ export class RedisManager {
     return this.withRetry(async () => {
       const today = new Date().toISOString().split('T')[0];
       const key = `narrative:daily:${subreddit}:${today}`;
-      
+
       // Set expiry to end of day
       const tomorrow = new Date();
       tomorrow.setDate(tomorrow.getDate() + 1);
       tomorrow.setHours(0, 0, 0, 0);
-      const ttl = Math.floor((tomorrow.getTime() - Date.now()) / 1000);
-      
-      await redis.setex(key, ttl, narrative);
+
+      await redis.set(key, narrative, { expiration: tomorrow });
     });
   }
 }

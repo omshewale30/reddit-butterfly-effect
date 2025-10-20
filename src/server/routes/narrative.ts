@@ -16,14 +16,18 @@ router.get('/daily/:subreddit', asyncHandler(async (req, res) => {
     throw new APIError(validation.errors.join(', '), 400);
   }
 
-  const { subreddit } = validation;
-  if (!subreddit) {
+  if (!validation.subreddit || typeof validation.subreddit !== 'string') {
     throw new APIError('Subreddit is required', 400);
   }
+  
+  // Use type assertion since we've validated it's a string
+  const subreddit = validation.subreddit as string;
 
   // Get date from query params (default to today)
-  const dateParam = req.query.date as string;
-  const date = dateParam || new Date().toISOString().split('T')[0];
+  const dateParam = req.query.date;
+  const date: string = (typeof dateParam === 'string' && dateParam.length > 0) 
+    ? dateParam 
+    : new Date().toISOString().substring(0, 10);
   
   // Validate date format (YYYY-MM-DD)
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {

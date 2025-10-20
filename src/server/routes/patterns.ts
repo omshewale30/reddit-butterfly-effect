@@ -94,7 +94,7 @@ async function detectCommunityPatterns(subreddit: string, timeWindow: number): P
     patterns.push({
       type: 'temperature_spike',
       strength: Math.min(Math.abs(temperatureChanges.avgChange), 1.0),
-      participants: temperatureChanges.participants,
+      participants: temperatureChanges.participants || [],
       duration: timeWindow,
       description: `A ${temperatureChanges.avgChange > 0 ? 'warming' : 'cooling'} wave swept through the community, affecting ${temperatureChanges.users} members.`
     });
@@ -106,7 +106,7 @@ async function detectCommunityPatterns(subreddit: string, timeWindow: number): P
     patterns.push({
       type: 'synchronized_choice',
       strength: choiceSync.synchronization,
-      participants: choiceSync.participants,
+      participants: choiceSync.participants || [],
       duration: timeWindow,
       description: `${choiceSync.users} community members made similar choices in harmony, creating a synchronized ripple effect.`
     });
@@ -120,7 +120,7 @@ async function detectCommunityPatterns(subreddit: string, timeWindow: number): P
     patterns.push({
       type: 'energy_wave',
       strength: Math.min(Math.abs(energyWave.avgChange), 1.0),
-      participants: energyWave.participants,
+      participants: energyWave.participants || [],
       duration: timeWindow,
       description: `An energy ${energyWave.avgChange > 0 ? 'surge' : 'calm'} flowed through ${energyWave.users} community members.`
     });
@@ -132,7 +132,7 @@ async function detectCommunityPatterns(subreddit: string, timeWindow: number): P
 /**
  * Calculate temperature changes from butterfly effects
  */
-async function getTemperatureChanges(subreddit: string, butterflies: any[]) {
+async function getTemperatureChanges(_subreddit: string, butterflies: any[]) {
   const participants = new Set<string>();
   let totalChange = 0;
   let changeCount = 0;
@@ -158,10 +158,13 @@ async function getTemperatureChanges(subreddit: string, butterflies: any[]) {
  * Detect synchronized choices
  */
 function detectSynchronizedChoices(butterflies: any[]) {
-  const choiceGroups: { [key: string]: string[] } = { A: [], B: [] };
+  const choiceGroups: { A: string[], B: string[] } = { A: [], B: [] };
 
   for (const butterfly of butterflies) {
-    choiceGroups[butterfly.choice].push(butterfly.creator);
+    const choice = butterfly.choice as 'A' | 'B';
+    if (choice === 'A' || choice === 'B') {
+      choiceGroups[choice].push(butterfly.creator);
+    }
   }
 
   const maxGroup = choiceGroups.A.length > choiceGroups.B.length ? choiceGroups.A : choiceGroups.B;
@@ -178,7 +181,7 @@ function detectSynchronizedChoices(butterflies: any[]) {
 /**
  * Calculate energy wave patterns
  */
-async function getEnergyWave(subreddit: string, butterflies: any[]) {
+async function getEnergyWave(_subreddit: string, butterflies: any[]) {
   const participants = new Set<string>();
   let totalChange = 0;
   let changeCount = 0;
@@ -237,7 +240,7 @@ async function getMysteryProgress(subreddit: string) {
 /**
  * Generate mystery clues based on progress
  */
-async function generateMysteryClues(subreddit: string, progress: any) {
+async function generateMysteryClues(_subreddit: string, progress: any) {
   const allClues = [
     "When five souls gather in digital harmony, the first whisper of the ancient pattern emerges...",
     "The temperature of collective emotion must reach beyond the mundane threshold of 0.5...",

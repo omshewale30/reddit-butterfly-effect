@@ -8,13 +8,13 @@ export const createPost = async () => {
 
   return await reddit.submitCustomPost({
     splash: { // Splash Screen Configuration
-      appDisplayName: 'The Butterfly Effect', 
+      appDisplayName: 'The Butterfly Effect',
       backgroundUri: 'default-splash.png',
       buttonLabel: 'Enter the Garden',
       description: 'Where small choices create ripples across your community. Make a choice, change the world.',
-      entryUri: 'index.html',
       heading: 'The Butterfly Effect',
       appIconUri: 'default-icon.png',
+      // entryUri defaults to 'index.html' so we don't need to specify it
     },
     postData: {
       gameType: 'butterfly_effect',

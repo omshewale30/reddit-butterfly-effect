@@ -71,44 +71,43 @@ class ButterflyGameScene extends Phaser.Scene {
   }
 
   preload() {
-    // Create simple colored rectangles for particles
-    this.load.image('particle', 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==');
+    // Create a simple 4x4 white square for particles
+    this.load.image('particle', 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAYAAACp8Z5+AAAAG0lEQVQIHWPY//8/AzYwirkTmwQjNgk2bBIAAP//AwgBgoSjFEsAAAAASUVORK5CYII=');
   }
 
   create() {
-    // Set up responsive scaling
-    this.scale.on('resize', this.handleResize, this);
+    try {
+      // Create ambient particle emitter with simpler configuration
+      this.ambientEmitter = this.add.particles(400, 300, 'particle', {
+        x: { min: 0, max: 800 },
+        y: { min: 0, max: 600 },
+        speed: 20,
+        scale: 0.2,
+        alpha: { start: 0.5, end: 0 },
+        lifespan: 2000,
+        frequency: 300,
+        tint: 0xFFFFFF
+      });
 
-    // Create ambient particle emitter
-    this.ambientEmitter = this.add.particles(this.scale.width / 2, this.scale.height / 2, 'particle', {
-      x: { min: 0, max: this.scale.width },
-      y: { min: 0, max: this.scale.height },
-      speed: { min: 10, max: 30 },
-      scale: { start: 0.1, end: 0.3 },
-      alpha: { start: 0.3, end: 0 },
-      lifespan: 3000,
-      frequency: 200,
-      tint: 0xFFFFFF
-    });
+      // Set up periodic updates
+      this.time.addEvent({
+        delay: 2000, // Update every 2 seconds
+        callback: this.updateGameState,
+        callbackScope: this,
+        loop: true
+      });
 
-    // Set up periodic updates
-    this.time.addEvent({
-      delay: 2000, // Update every 2 seconds
-      callback: this.updateGameState,
-      callbackScope: this,
-      loop: true
-    });
-
-    // Initial game state load
-    this.loadInitialState();
-  }
-
-  private handleResize() {
-    // Update particle emitter bounds
-    if (this.ambientEmitter) {
-      this.ambientEmitter.setPosition(this.scale.width / 2, this.scale.height / 2);
+      // Initial game state load
+      this.loadInitialState();
+    } catch (error) {
+      console.error('Error creating Phaser scene:', error);
+      // Fallback: hide loading and show error
+      this.hideLoadingScreen();
+      this.showError('Failed to initialize game graphics');
     }
   }
+
+
 
   private async loadInitialState() {
     try {
@@ -298,20 +297,26 @@ class ButterflyGameScene extends Phaser.Scene {
   }
 
   private showButterflyEffect(_butterfly: ButterflyEffect) {
-    // Create butterfly effect particle animation
-    const butterflyEmitter = this.add.particles(this.scale.width / 2, this.scale.height / 2, 'particle', {
-      speed: { min: 50, max: 100 },
-      scale: { start: 0.2, end: 0.8 },
-      alpha: { start: 1, end: 0 },
-      lifespan: 3000,
-      quantity: 15,
-      tint: [0xFF6B6B, 0x4A90E2, 0x32CD32, 0xFF69B4, 0xFFD700]
-    });
+    try {
+      // Create butterfly effect particle animation
+      const butterflyEmitter = this.add.particles(400, 300, 'particle', {
+        speed: 80,
+        scale: 0.4,
+        alpha: { start: 1, end: 0 },
+        lifespan: 2000,
+        quantity: 10,
+        tint: 0xFF6B6B
+      });
 
-    // Remove emitter after animation
-    this.time.delayedCall(3000, () => {
-      butterflyEmitter.destroy();
-    });
+      // Remove emitter after animation
+      this.time.delayedCall(2000, () => {
+        if (butterflyEmitter) {
+          butterflyEmitter.destroy();
+        }
+      });
+    } catch (error) {
+      console.error('Error creating butterfly effect:', error);
+    }
   }
 
   private showNarrative(text: string) {
@@ -364,26 +369,70 @@ class ButterflyGameScene extends Phaser.Scene {
 
 // Phaser game configuration
 const config: Phaser.Types.Core.GameConfig = {
-  type: Phaser.AUTO,
-  width: window.innerWidth,
-  height: window.innerHeight,
+  type: Phaser.CANVAS, // Use Canvas renderer instead of WebGL to avoid framebuffer issues
+  width: 800,
+  height: 600,
   parent: 'game-container',
   backgroundColor: '#667eea',
   scene: ButterflyGameScene,
   scale: {
-    mode: Phaser.Scale.RESIZE,
+    mode: Phaser.Scale.FIT,
     autoCenter: Phaser.Scale.CENTER_BOTH,
+    width: 800,
+    height: 600
   },
-  physics: {
-    default: 'arcade',
-    arcade: {
-      gravity: { x: 0, y: 0 },
-      debug: false
-    }
+  render: {
+    antialias: false,
+    pixelArt: false,
+    roundPixels: false
   }
 };
 
 // Initialize the game when the page loads
 window.addEventListener('load', () => {
-  new Phaser.Game(config);
+  try {
+    console.log('Initializing Phaser game...');
+    const game = new Phaser.Game(config);
+    
+    // Add error handling for Phaser
+    game.events.on('ready', () => {
+      console.log('Phaser game ready');
+    });
+    
+  } catch (error) {
+    console.error('Failed to initialize Phaser:', error);
+    
+    // Fallback: show a simple HTML interface
+    const loadingScreen = document.getElementById('loading-screen');
+    if (loadingScreen) {
+      loadingScreen.innerHTML = `
+        <div class="loading-content">
+          <div class="butterfly-logo">🦋</div>
+          <h1>The Butterfly Effect</h1>
+          <p>Simple mode - Graphics disabled</p>
+          <button onclick="window.location.reload()">Retry with Graphics</button>
+        </div>
+      `;
+    }
+    
+    // Initialize simple game state without Phaser
+    const gameState = new GameState();
+    const api = new ButterflyAPI();
+    
+    // Load initial state
+    api.getGameState(gameState.subreddit, gameState.username)
+      .then(response => {
+        console.log('Game state loaded:', response);
+        if (loadingScreen) {
+          loadingScreen.style.display = 'none';
+        }
+        const uiOverlay = document.getElementById('ui-overlay');
+        if (uiOverlay) {
+          uiOverlay.style.display = 'block';
+        }
+      })
+      .catch(err => {
+        console.error('Failed to load game state:', err);
+      });
+  }
 });
