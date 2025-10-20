@@ -13,7 +13,7 @@ const router = Router();
  */
 router.get('/community/:subreddit', asyncHandler(async (req, res) => {
   const validation = sanitizeAndValidateInput(req.params);
-  
+
   if (validation.errors.length > 0) {
     throw new APIError(validation.errors.join(', '), 400);
   }
@@ -29,7 +29,7 @@ router.get('/community/:subreddit', asyncHandler(async (req, res) => {
   const validTimeWindow = Math.min(timeWindow, maxTimeWindow);
 
   const patterns = await detectCommunityPatterns(subreddit, validTimeWindow);
-  
+
   res.json({
     status: 'success',
     data: {
@@ -47,7 +47,7 @@ router.get('/community/:subreddit', asyncHandler(async (req, res) => {
  */
 router.get('/clues/:subreddit', asyncHandler(async (req, res) => {
   const validation = sanitizeAndValidateInput(req.params);
-  
+
   if (validation.errors.length > 0) {
     throw new APIError(validation.errors.join(', '), 400);
   }
@@ -59,7 +59,7 @@ router.get('/clues/:subreddit', asyncHandler(async (req, res) => {
 
   const mysteryProgress = await getMysteryProgress(subreddit);
   const clues = await generateMysteryClues(subreddit, mysteryProgress);
-  
+
   res.json({
     status: 'success',
     data: {
@@ -77,20 +77,20 @@ async function detectCommunityPatterns(subreddit: string, timeWindow: number): P
   const patterns: CommunityPattern[] = [];
   const now = Date.now();
   const cutoffTime = now - timeWindow;
-  
+
   // Get recent butterflies within time window
   const recentButterflies = await redisManager.getRecentButterflies(subreddit, 100);
   const windowButterflies = recentButterflies.filter(b => b.timestamp >= cutoffTime);
-  
+
   if (windowButterflies.length === 0) {
     return patterns;
   }
 
   // Detect temperature spike pattern
   const temperatureChanges = await getTemperatureChanges(subreddit, windowButterflies);
-  if (temperatureChanges.users >= PATTERN_THRESHOLDS.temperature_spike.minUsers && 
-      Math.abs(temperatureChanges.avgChange) >= PATTERN_THRESHOLDS.temperature_spike.minChange) {
-    
+  if (temperatureChanges.users >= PATTERN_THRESHOLDS.temperature_spike.minUsers &&
+    Math.abs(temperatureChanges.avgChange) >= PATTERN_THRESHOLDS.temperature_spike.minChange) {
+
     patterns.push({
       type: 'temperature_spike',
       strength: Math.min(Math.abs(temperatureChanges.avgChange), 1.0),
@@ -115,8 +115,8 @@ async function detectCommunityPatterns(subreddit: string, timeWindow: number): P
   // Detect energy wave pattern
   const energyWave = await getEnergyWave(subreddit, windowButterflies);
   if (energyWave.users >= PATTERN_THRESHOLDS.energy_wave.minUsers &&
-      Math.abs(energyWave.avgChange) >= PATTERN_THRESHOLDS.energy_wave.minChange) {
-    
+    Math.abs(energyWave.avgChange) >= PATTERN_THRESHOLDS.energy_wave.minChange) {
+
     patterns.push({
       type: 'energy_wave',
       strength: Math.min(Math.abs(energyWave.avgChange), 1.0),
@@ -139,7 +139,7 @@ async function getTemperatureChanges(subreddit: string, butterflies: any[]) {
 
   for (const butterfly of butterflies) {
     participants.add(butterfly.creator);
-    
+
     for (const ripple of butterfly.rippleChain) {
       participants.add(ripple.targetUser);
       totalChange += ripple.stateChanges.temperature;
@@ -159,7 +159,7 @@ async function getTemperatureChanges(subreddit: string, butterflies: any[]) {
  */
 function detectSynchronizedChoices(butterflies: any[]) {
   const choiceGroups: { [key: string]: string[] } = { A: [], B: [] };
-  
+
   for (const butterfly of butterflies) {
     choiceGroups[butterfly.choice].push(butterfly.creator);
   }
@@ -185,7 +185,7 @@ async function getEnergyWave(subreddit: string, butterflies: any[]) {
 
   for (const butterfly of butterflies) {
     participants.add(butterfly.creator);
-    
+
     for (const ripple of butterfly.rippleChain) {
       participants.add(ripple.targetUser);
       totalChange += ripple.stateChanges.energy;
@@ -207,7 +207,7 @@ async function getMysteryProgress(subreddit: string) {
   // This would be stored in Redis in a real implementation
   // For now, return mock progress based on community activity
   const communityStats = await redisManager.getCommunityStats(subreddit);
-  
+
   if (!communityStats) {
     return {
       cluesRevealed: 0,
@@ -228,7 +228,7 @@ async function getMysteryProgress(subreddit: string) {
   if (communityStats.totalUsers >= 5) progress.conditionsMet.push('community_size');
   if (communityStats.dailyChoices >= 20) progress.conditionsMet.push('daily_activity');
   if (Math.abs(communityStats.avgTemperature) > 0.5) progress.conditionsMet.push('temperature_extreme');
-  
+
   progress.solved = progress.conditionsMet.length >= 3 && progress.cluesRevealed >= 5;
 
   return progress;
@@ -247,12 +247,12 @@ async function generateMysteryClues(subreddit: string, progress: any) {
   ];
 
   const revealedClues = allClues.slice(0, progress.cluesRevealed);
-  
+
   return {
     revealed: revealedClues,
     total: allClues.length,
-    nextClueCondition: progress.cluesRevealed < allClues.length ? 
-      `Make ${(progress.cluesRevealed + 1) * 10} more community choices` : 
+    nextClueCondition: progress.cluesRevealed < allClues.length ?
+      `Make ${(progress.cluesRevealed + 1) * 10} more community choices` :
       'All clues revealed'
   };
 }

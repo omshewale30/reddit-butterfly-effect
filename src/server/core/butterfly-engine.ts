@@ -9,6 +9,7 @@ import { GAME_CONSTANTS } from "../../shared/types/game.js";
 import { selectWeightedChoice } from "../../shared/data/choiceTemplates.js";
 import { redisManager } from "../utils/redis.js";
 import { generateUniqueId } from "../utils/helpers.js";
+import { stateManager } from "./state-manager.js";
 
 /**
  * Core butterfly effect engine that processes choices and manages game state
@@ -25,41 +26,13 @@ export class ButterflyEngine {
 
   /**
    * Get user state or create default state if doesn't exist
+   * Now uses enhanced state management system
    */
   async getUserStateOrCreate(username: string, subreddit: string): Promise<UserRealityState> {
-    let userState = await redisManager.getUserState(subreddit, username);
-    
-    if (!userState) {
-      // Create default user state
-      userState = this.createDefaultUserState(username, subreddit);
-      await redisManager.setUserState(subreddit, username, userState);
-    } else {
-      // Update choices remaining based on current day
-      const dailyChoices = await redisManager.getDailyChoiceCount(subreddit, username);
-      userState.choicesRemaining = Math.max(0, GAME_CONSTANTS.DAILY_CHOICES - dailyChoices);
-    }
-    
-    return userState;
+    return await stateManager.getUserState(username, subreddit);
   }
 
-  /**
-   * Create default user state
-   */
-  private createDefaultUserState(username: string, subreddit: string): UserRealityState {
-    return {
-      username,
-      subreddit,
-      temperature: 0.0,
-      energy: 0.0,
-      inspiration: 0.0,
-      choicesRemaining: GAME_CONSTANTS.DAILY_CHOICES,
-      lastChoiceTime: 0,
-      totalButterfliesCreated: 0,
-      colorFilter: 'neutral',
-      particleDensity: 0.5,
-      backgroundShift: 0.0
-    };
-  }
+
 
   /**
    * Generate a sophisticated choice for the user based on their current state
@@ -331,68 +304,30 @@ export class ButterflyEngine {
   }
 
   /**
-   * Process user state changes with enhanced calculations
+   * Process user state changes using enhanced state management system
    */
   private async processUserStateChange(
     userState: UserRealityState,
     selectedOption: any,
     _choice: 'A' | 'B'
   ): Promise<UserRealityState> {
-    // Apply choice effects with momentum consideration
-    const newUserState = this.applyStateChangesEnhanced(userState, selectedOption.effects);
+    // Apply choice effects using state manager
+    const newUserState = await stateManager.applyStateChanges(
+      userState.username,
+      userState.subreddit,
+      selectedOption.effects,
+      { momentum: true, decay: true, trackHistory: true }
+    );
     
     // Update user metadata
     newUserState.choicesRemaining -= 1;
     newUserState.lastChoiceTime = Date.now();
     newUserState.totalButterfliesCreated += 1;
     
-    // Update visual state based on new values
-    newUserState.colorFilter = this.getColorFilter(newUserState.temperature);
-    newUserState.particleDensity = this.getParticleDensity(newUserState.energy);
-    newUserState.backgroundShift = this.getBackgroundShift(newUserState.inspiration);
-
-    // Increment daily choice count and save state
+    // Increment daily choice count
     await redisManager.incrementDailyChoiceCount(userState.subreddit, userState.username);
-    await redisManager.setUserState(userState.subreddit, userState.username, newUserState);
 
     return newUserState;
-  }
-
-  /**
-   * Enhanced state change application with momentum and decay
-   */
-  private applyStateChangesEnhanced(userState: UserRealityState, changes: StateChange): UserRealityState {
-    const newState = { ...userState };
-    
-    // Apply momentum - larger changes have slightly more impact
-    const momentumFactor = 1.0 + (Math.abs(changes.temperature + changes.energy + changes.inspiration) * 0.1);
-    
-    // Apply changes with bounds checking and momentum
-    newState.temperature = this.clampValue(
-      newState.temperature + (changes.temperature * momentumFactor),
-      GAME_CONSTANTS.STATE_BOUNDS.min,
-      GAME_CONSTANTS.STATE_BOUNDS.max
-    );
-    
-    newState.energy = this.clampValue(
-      newState.energy + (changes.energy * momentumFactor),
-      GAME_CONSTANTS.STATE_BOUNDS.min,
-      GAME_CONSTANTS.STATE_BOUNDS.max
-    );
-    
-    newState.inspiration = this.clampValue(
-      newState.inspiration + (changes.inspiration * momentumFactor),
-      GAME_CONSTANTS.STATE_BOUNDS.min,
-      GAME_CONSTANTS.STATE_BOUNDS.max
-    );
-    
-    // Apply natural decay toward neutral (very slight)
-    const decayFactor = 0.02;
-    newState.temperature *= (1 - decayFactor);
-    newState.energy *= (1 - decayFactor);
-    newState.inspiration *= (1 - decayFactor);
-    
-    return newState;
   }
 
   /**
@@ -406,36 +341,11 @@ export class ButterflyEngine {
     return tomorrow.getTime() - now.getTime();
   }
 
-
-
   /**
    * Clamp value between min and max
    */
   private clampValue(value: number, min: number, max: number): number {
     return Math.max(min, Math.min(max, value));
-  }
-
-  /**
-   * Get color filter based on temperature
-   */
-  private getColorFilter(temperature: number): string {
-    if (temperature > 0.3) return 'warm';
-    if (temperature < -0.3) return 'cool';
-    return 'neutral';
-  }
-
-  /**
-   * Get particle density based on energy
-   */
-  private getParticleDensity(energy: number): number {
-    return this.clampValue(0.5 + (energy * 0.5), 0.1, 2.0);
-  }
-
-  /**
-   * Get background shift based on inspiration
-   */
-  private getBackgroundShift(inspiration: number): number {
-    return this.clampValue(inspiration * 0.5, -0.5, 0.5);
   }
 
   /**
@@ -610,24 +520,20 @@ export class ButterflyEngine {
   }
 
   /**
-   * Enhanced ripple effect application with transaction-like behavior
+   * Enhanced ripple effect application using state management system
    */
   private async applyRippleEffectsEnhanced(subreddit: string, rippleEffects: RippleEffect[]): Promise<void> {
     const failedApplications: string[] = [];
     
-    // Apply ripple effects with enhanced error handling
+    // Apply ripple effects using state manager
     for (const ripple of rippleEffects) {
       try {
-        const userState = await this.getUserStateOrCreate(ripple.targetUser, subreddit);
-        const updatedState = this.applyStateChangesEnhanced(userState, ripple.stateChanges);
-        
-        // Update visual state
-        updatedState.colorFilter = this.getColorFilter(updatedState.temperature);
-        updatedState.particleDensity = this.getParticleDensity(updatedState.energy);
-        updatedState.backgroundShift = this.getBackgroundShift(updatedState.inspiration);
-        
-        // Save updated state
-        await redisManager.setUserState(subreddit, ripple.targetUser, updatedState);
+        await stateManager.applyStateChanges(
+          ripple.targetUser,
+          subreddit,
+          ripple.stateChanges,
+          { momentum: false, decay: false, trackHistory: true } // Ripples don't get momentum or decay
+        );
         
         console.log(`Applied ripple effect to ${ripple.targetUser}: temp=${ripple.stateChanges.temperature.toFixed(3)}, energy=${ripple.stateChanges.energy.toFixed(3)}, inspiration=${ripple.stateChanges.inspiration.toFixed(3)}`);
         
