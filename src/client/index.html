@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <link rel="stylesheet" type="text/css" href="style.css" />
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="initial-scale=1.0, maximum-scale=1.0, minimum-scale=1.0, width=device-width, height=device-height, user-scalable=0"
+    />
+    <title>The Butterfly Effect</title>
+  </head>
+  <body class="butterfly-app">
+    <!-- Loading Screen -->
+    <div id="loading-screen" class="loading-screen">
+      <div class="loading-content">
+        <div class="butterfly-logo">🦋</div>
+        <h1>The Butterfly Effect</h1>
+        <p>Where small choices create big changes...</p>
+        <div class="loading-spinner"></div>
+      </div>
+    </div>
+
+    <!-- Game Container -->
+    <div id="game-container" class="game-container" style="display: none;">
+      <!-- Phaser.js will inject the game canvas here -->
+    </div>
+
+    <!-- UI Overlay -->
+    <div id="ui-overlay" class="ui-overlay" style="display: none;">
+      <!-- User Info Panel -->
+      <div class="user-panel">
+        <div class="user-info">
+          <span id="username">Loading...</span>
+          <div class="choices-remaining">
+            <span id="choices-count">3</span> choices left today
+          </div>
+        </div>
+        <div class="reality-state">
+          <div class="state-indicator">
+            <span class="state-label">Temperature</span>
+            <div class="state-bar">
+              <div id="temperature-bar" class="state-fill"></div>
+            </div>
+          </div>
+          <div class="state-indicator">
+            <span class="state-label">Energy</span>
+            <div class="state-bar">
+              <div id="energy-bar" class="state-fill"></div>
+            </div>
+          </div>
+          <div class="state-indicator">
+            <span class="state-label">Inspiration</span>
+            <div class="state-bar">
+              <div id="inspiration-bar" class="state-fill"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Choice Panel -->
+      <div id="choice-panel" class="choice-panel" style="display: none;">
+        <div class="choice-question">
+          <h2>Choose your path...</h2>
+        </div>
+        <div class="choice-options">
+          <button id="choice-a" class="choice-button choice-a">
+            <div class="choice-text"></div>
+            <div class="choice-description"></div>
+          </button>
+          <button id="choice-b" class="choice-button choice-b">
+            <div class="choice-text"></div>
+            <div class="choice-description"></div>
+          </button>
+        </div>
+      </div>
+
+      <!-- Community Panel -->
+      <div class="community-panel">
+        <h3>Community Pulse</h3>
+        <div class="community-stats">
+          <div class="stat">
+            <span class="stat-label">Active Users</span>
+            <span id="active-users" class="stat-value">0</span>
+          </div>
+          <div class="stat">
+            <span class="stat-label">Butterflies Today</span>
+            <span id="daily-butterflies" class="stat-value">0</span>
+          </div>
+        </div>
+        <div id="recent-effects" class="recent-effects">
+          <!-- Recent butterfly effects will be populated here -->
+        </div>
+      </div>
+
+      <!-- Narrative Panel -->
+      <div id="narrative-panel" class="narrative-panel" style="display: none;">
+        <div class="narrative-content">
+          <p id="narrative-text"></p>
+        </div>
+        <button id="narrative-close" class="narrative-close">Continue</button>
+      </div>
+    </div>
+
+    <!-- Error Panel -->
+    <div id="error-panel" class="error-panel" style="display: none;">
+      <div class="error-content">
+        <h3>Connection Lost</h3>
+        <p id="error-message">Unable to connect to the butterfly network...</p>
+        <button id="retry-button" class="retry-button">Try Again</button>
+      </div>
+    </div>
+
+    <script type="module" src="main.ts" defer></script>
+  </body>
+</html>
